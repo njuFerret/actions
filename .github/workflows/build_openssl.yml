@@ -165,7 +165,7 @@ jobs:
       - name: 7ziped openssl folder
         shell: cmd
         run: |
-          7z a openssl-${{ inputs.openssl-version }}_${{ inputs.mingw }}.7z D:\Dev\Qt\${{ inputs.qt-version }}\3rdParty\openssl
+          7z a -t7z -mx=9 -m0=LZMA2 -md=256m -mfb=64 -ms=4g -mmt=on openssl-${{ inputs.openssl-version }}_${{ inputs.mingw }}.7z D:\Dev\Qt\${{ inputs.qt-version }}\3rdParty\openssl
           dir
 
       - name: upload openssl-${{ inputs.openssl-version }} binaries
