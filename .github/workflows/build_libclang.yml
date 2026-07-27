@@ -207,7 +207,8 @@ jobs:
           @REM : 编译
           cmake --build build --parallel 
           @REM : 安装
-          cmake --build build --parallel --target install  
+          : cmake --build build --parallel --target install  
+          cmake --install build --strip
 
           
           MKDIR %CLANG_INSTALL_PREFIX%
