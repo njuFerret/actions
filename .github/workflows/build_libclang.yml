@@ -222,7 +222,7 @@ jobs:
           echo ********************** 打包 libclang  ****************************
           cd %START%
           echo 7z a %build_name%.7z %CLANG_INSTALL_PREFIX%
-          7z a %build_name%.7z %CLANG_INSTALL_PREFIX%
+          7z a -t7z -mx=9 -m0=LZMA2 -md=256m -mfb=64 -ms=4g -mmt=on %build_name%.7z %CLANG_INSTALL_PREFIX%
           dir
 
 
