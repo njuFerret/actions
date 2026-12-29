@@ -7,6 +7,10 @@ on:
         description: 'libclang Build Version'
         required: true
         type: string
+      llvm-openssl:
+        description: 'openssl Version used when building llvm'
+        required: true
+        type: string
       mingw:
         description: 'mingw Version'
         required: true
@@ -24,6 +28,11 @@ on:
         required: true
         default: false
         type: boolean
+      force:
+        description: 'Ignore existing release assets and rebuild'
+        required: false
+        default: false
+        type: boolean
       runs-on:
         description: "Runner to use for the build"
         required: true
@@ -37,6 +46,10 @@ on:
     inputs:
       llvm-version:
         description: 'libclang Build Version'
+        required: true
+        type: string
+      llvm-openssl:
+        description: 'openssl Version used when building llvm'
         required: true
         type: string
       mingw:
@@ -54,6 +67,11 @@ on:
       upload:
         description: 'Upload binaries to the release page'
         required: true
+        default: false
+        type: boolean
+      force:
+        description: 'Ignore existing release assets and rebuild'
+        required: false
         default: false
         type: boolean
       runs-on:
@@ -82,23 +100,59 @@ jobs:
         shell: bash
         run: |
           echo "llvm-version=${{ inputs.llvm-version }}"
+          echo "llvm-openssl=${{ inputs.llvm-openssl }}"
           echo "mingw-version=${{ inputs.mingw }}"
           echo "install-prefix=${{ inputs.install-prefix }}"
           echo "build-date=${{ inputs.build-date }}"
+          echo "force=${{ inputs.force }}"
 
+  # 20261229 已有版本不再编译：检查 release 资产是否已存在
+  precheck:
+    name: check existing release asset
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    outputs:
+      skip: ${{ steps.check.outputs.skip }}
+    steps:
+      - name: Check release asset
+        id: check
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: libclang-${{ inputs.llvm-version }}
+          ASSET: libclang-${{ inputs.llvm-version }}_openssl-${{ inputs.llvm-openssl }}_${{ inputs.mingw }}_static.7z
+          FORCE: ${{ inputs.force }}
+        run: |
+          if [ "$FORCE" = "true" ]; then
+            echo "force rebuild, skip=false"
+            echo "skip=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          assets=$(gh release view "$TAG" --repo "${{ github.repository }}" --json assets --jq '.assets[].name' 2>/dev/null || true)
+          if echo "$assets" | grep -qxF "$ASSET"; then
+            echo "release asset $ASSET already exists, skip build"
+            echo "skip=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "release asset $ASSET not found, will build"
+            echo "skip=false" >> "$GITHUB_OUTPUT"
+          fi
 
   build:
     name: buil libclang    
+    needs: precheck
+    if: needs.precheck.outputs.skip != 'true'
     strategy:
+      fail-fast: false
       matrix:
-        buildmode: 
-        - shared
+        buildmode:
+        # 20261229 Windows 下 shared 构建无法成功，不再编译（仅注释保留，不删除）
+        # - shared
         - static
     runs-on: ${{ inputs.runs-on }}
       
     steps:
       - name: check out 
-        uses: actions/checkout@v4   
+        uses: actions/checkout@v7.0.1
 
       - name: Install ninja (windows)
         run: choco install ninja
@@ -136,8 +190,28 @@ jobs:
           )
           
 
+      # 20261229 按 llvm_openssl 指定的版本下载并解压 openssl 预编译包，供 llvm 编译使用
+      - name: download openssl for llvm
+        shell: cmd
+        run: |
+          set OPENSSL_PKG=openssl-${{ inputs.llvm-openssl }}_${{ inputs.mingw }}.7z
+          curl -L -o %OPENSSL_PKG% https://github.com/${{ github.repository }}/releases/download/openssl-${{ inputs.llvm-openssl }}/%OPENSSL_PKG%
+          if errorlevel 1 exit /b 1
+          mkdir openssl-deps
+          7z x -y -oopenssl-deps %OPENSSL_PKG%
+          if errorlevel 1 exit /b 1
+          set OPENSSL_ROOT_DIR=
+          for /f "delims=" %%d in ('dir /b /s /ad "openssl-deps" 2^>nul') do if exist "%%d\include\openssl\opensslv.h" set "OPENSSL_ROOT_DIR=%%d"
+          if not defined OPENSSL_ROOT_DIR (
+            echo openssl include not found in %OPENSSL_PKG%
+            exit /b 1
+          )
+          echo OPENSSL_ROOT_DIR=%OPENSSL_ROOT_DIR%>> %GITHUB_ENV%
+          echo OPENSSL_INCLUDE_DIR=%OPENSSL_ROOT_DIR%\include>> %GITHUB_ENV%
+          echo openssl extracted to %OPENSSL_ROOT_DIR%
+
       - name: Checkout llvm
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7.0.1
         with:
           repository: 'llvm/llvm-project'
           ref: 'llvmorg-${{ inputs.llvm-version }}'
@@ -146,10 +220,10 @@ jobs:
       - name: config environment and build
         shell: cmd
         run: |
-          set PATH=%CD%\MinGW\bin;%CD%\ninja;%PATH%
+          set PATH=%CD%\MinGW\bin;%CD%\ninja;%OPENSSL_ROOT_DIR%\bin;%PATH%
           set START=%CD%
           set CLANG_INSTALL_PREFIX=${{ inputs.install-prefix }}\libclang
-          set build_name=libclang-${{ inputs.llvm-version }}_${{ inputs.mingw }}_${{ matrix.buildmode}}
+          set build_name=libclang-${{ inputs.llvm-version }}_openssl-${{ inputs.llvm-openssl }}_${{ inputs.mingw }}_${{ matrix.buildmode}}
           set build_doc=%CLANG_INSTALL_PREFIX%\%build_name%.txt
 
           @REM check toolsets
@@ -183,27 +257,30 @@ jobs:
               -DLLVM_ENABLE_PROJECTS=clang;clang-tools-extra ^
               -DCMAKE_BUILD_TYPE=Release ^
               -DLLVM_ENABLE_RTTI:BOOL=ON ^
+              -DOPENSSL_ROOT_DIR=%OPENSSL_ROOT_DIR% ^
+              -DOPENSSL_INCLUDE_DIR=%OPENSSL_ROOT_DIR%\include ^
               -DCMAKE_INSTALL_PREFIX=%CLANG_INSTALL_PREFIX% ^
               -S./llvm -B./build
-          ) else if "${{matrix.buildmode}}"=="shared" (
-            @REM :: echo **********   turn off test module in  clang-tools-extra *****************    
-            @REM :: git apply ../patch/llvm_remove_test_in_clang-tools-extra_for_shared_build.patch
-            @REM :: echo **********************  check patch is applied **************************
-            @REM :: git diff --stat    
-            cmake -GNinja -Wno-dev -Wno-deprecated ^
-              -DBUILD_SHARED_LIBS:BOOL=ON ^
-              -DLLVM_ENABLE_EH=ON ^
-              -DLLVM_TARGETS_TO_BUILD:STRING=X86 ^
-              -DCMAKE_CXX_FLAGS="-Wno-dangling-reference -Wno-unknown-pragmas -Wno-missing-field-initializers -Wno-deprecated-declarations -Wno-deprecated-enum-enum-conversion "^
-              -DCLANG_TOOLS_EXTRA_INCLUDE_DOCS:BOOL=OFF ^
-              -DCMAKE_BUILD_TYPE=Release ^
-              -DLLVM_ENABLE_PROJECTS=clang;clang-tools-extra ^
-              -DLLVM_ENABLE_RTTI:BOOL=ON ^
-              -DCMAKE_INSTALL_PREFIX=%CLANG_INSTALL_PREFIX% ^
-              -S./llvm -B./build    
-   
           )
-
+          @REM 20261229 Windows 下 shared 构建无法成功，不再编译（仅注释保留，不删除）
+          @REM ) else if "${{matrix.buildmode}}"=="shared" (
+          @REM   @REM :: echo **********   turn off test module in  clang-tools-extra *****************    
+          @REM   @REM :: git apply ../patch/llvm_remove_test_in_clang-tools-extra_for_shared_build.patch
+          @REM   @REM :: echo **********************  check patch is applied **************************
+          @REM   @REM :: git diff --stat    
+          @REM   cmake -GNinja -Wno-dev -Wno-deprecated ^
+          @REM     -DBUILD_SHARED_LIBS:BOOL=ON ^
+          @REM     -DLLVM_ENABLE_EH=ON ^
+          @REM     -DLLVM_TARGETS_TO_BUILD:STRING=X86 ^
+          @REM     -DCMAKE_CXX_FLAGS="-Wno-dangling-reference -Wno-unknown-pragmas -Wno-missing-field-initializers -Wno-deprecated-declarations -Wno-deprecated-enum-enum-conversion "^
+          @REM     -DCLANG_TOOLS_EXTRA_INCLUDE_DOCS:BOOL=OFF ^
+          @REM     -DCMAKE_BUILD_TYPE=Release ^
+          @REM     -DLLVM_ENABLE_PROJECTS=clang;clang-tools-extra ^
+          @REM     -DLLVM_ENABLE_RTTI:BOOL=ON ^
+          @REM     -DCMAKE_INSTALL_PREFIX=%CLANG_INSTALL_PREFIX% ^
+          @REM     -S./llvm -B./build    
+          @REM )
+   
           @REM : 编译
           cmake --build build --parallel 
           @REM : 安装
@@ -215,6 +292,7 @@ jobs:
           
           echo. >  %build_doc%
           echo   ********************** libclang ver. ${{ inputs.llvm-version }} **************************** >>  %build_doc%
+          echo   openssl for llvm build: ${{ inputs.llvm-openssl }} >>  %build_doc%
           echo. >>  %build_doc%
           echo   ********************** mingw version info **************************** >>  %build_doc%
           g++ -v >> %build_doc% 2>&1
@@ -227,10 +305,10 @@ jobs:
 
 
       - name: upload libclang-${{ inputs.llvm-version }} binaries
-        uses:  actions/upload-artifact@v4.4.3
+        uses:  actions/upload-artifact@v7.0.2
         with:
           name: 'libclang-build-${{ matrix.buildmode}}'
-          path: ./libclang-${{ inputs.llvm-version }}_${{ inputs.mingw }}_${{ matrix.buildmode}}.7z
+          path: ./libclang-${{ inputs.llvm-version }}_openssl-${{ inputs.llvm-openssl }}_${{ inputs.mingw }}_${{ matrix.buildmode}}.7z
 
 
   release:
@@ -238,11 +316,16 @@ jobs:
       contents: write
   
     runs-on: ubuntu-latest
-    needs: [build]
+    needs: [precheck, build]
+    if: needs.precheck.outputs.skip != 'true'
+    # 同一 release tag 下多个组合（不同 mingw）串行上传，避免并发创建 release 冲突
+    concurrency:
+      group: release-libclang-${{ inputs.llvm-version }}
+      cancel-in-progress: false
 
     steps:
     - name: Download libclang
-      uses: actions/download-artifact@v4.1.8
+      uses: actions/download-artifact@v8.0.2
       with:          
         # name: 'build-*'          
         merge-multiple: true
@@ -260,10 +343,8 @@ jobs:
 
     - name: Upload to Release
       id: upload_to_release
-      uses: softprops/action-gh-release@v2
+      uses: softprops/action-gh-release@v3.1.1
       with:
         files: "*.7z"
         tag_name: libclang-${{ inputs.llvm-version }}
-
-
 

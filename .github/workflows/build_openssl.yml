@@ -29,6 +29,11 @@ on:
         required: true
         default: false
         type: boolean
+      force:
+        description: 'Ignore existing release assets and rebuild'
+        required: false
+        default: false
+        type: boolean
       runs-on:
         description: "Runner to use for the build"
         required: true
@@ -66,6 +71,11 @@ on:
         required: true
         default: false
         type: boolean
+      force:
+        description: 'Ignore existing release assets and rebuild'
+        required: false
+        default: false
+        type: boolean
       runs-on:
         description: "Runner to use for the build"
         required: true
@@ -75,8 +85,41 @@ on:
     #     description: "Secret used to check user permissions."
     #     required: false
 jobs:
+  # 20261229 已有版本不再编译：检查 release 资产是否已存在
+  precheck:
+    name: check existing release asset
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    outputs:
+      skip: ${{ steps.check.outputs.skip }}
+    steps:
+      - name: Check release asset
+        id: check
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: openssl-${{ inputs.openssl-version }}
+          ASSET: openssl-${{ inputs.openssl-version }}_${{ inputs.mingw }}.7z
+          FORCE: ${{ inputs.force }}
+        run: |
+          if [ "$FORCE" = "true" ]; then
+            echo "force rebuild, skip=false"
+            echo "skip=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          assets=$(gh release view "$TAG" --repo "${{ github.repository }}" --json assets --jq '.assets[].name' 2>/dev/null || true)
+          if echo "$assets" | grep -qxF "$ASSET"; then
+            echo "release asset $ASSET already exists, skip build"
+            echo "skip=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "release asset $ASSET not found, will build"
+            echo "skip=false" >> "$GITHUB_OUTPUT"
+          fi
+
   build:
     name: buil openssl
+    needs: precheck
+    if: needs.precheck.outputs.skip != 'true'
     runs-on: ${{ inputs.runs-on }}
     # i f: github.repository == 'llvm/llvm-project'
     # outputs:
@@ -91,16 +134,16 @@ jobs:
 
     steps:
       - name: check out 
-        uses: actions/checkout@v4.1.1
+        uses: actions/checkout@v7.0.1
 
       - name: Checkout openssl
-        uses: actions/checkout@v4.1.1
+        uses: actions/checkout@v7.0.1
         with:
           repository: 'openssl/openssl'
           ref: 'openssl-${{ inputs.openssl-version }}'
           path: openssl
 
-      - uses: msys2/setup-msys2@v2
+      - uses: msys2/setup-msys2@v2.35.0
         with:
           msystem: UCRT64
           update: false
@@ -143,8 +186,7 @@ jobs:
           # 尼玛, 安装文档会出错！！！！
           mingw32-make install_sw install_ssldirs -j
           export doc=$QT_ROOT/3rdParty/openssl/openssl-${{ inputs.openssl-version }}_${{ inputs.mingw }}.txt
-          echo "" >> $doc
-          echo openssl v${{ inputs.openssl-version }} build info: > $doc
+          echo "openssl v${{ inputs.openssl-version }} build info:" > $doc
           echo "" >> $doc
           echo "    build date: ${{ inputs.build-date }}" >> $doc
           echo "    openssl version: ${{ inputs.openssl-version }}" >> $doc
@@ -165,11 +207,11 @@ jobs:
       - name: 7ziped openssl folder
         shell: cmd
         run: |
-          7z a -t7z -mx=9 -m0=LZMA2 -md=256m -mfb=64 -ms=4g -mmt=on openssl-${{ inputs.openssl-version }}_${{ inputs.mingw }}.7z D:\Dev\Qt\${{ inputs.qt-version }}\3rdParty\openssl
+          7z a -t7z -mx=9 -m0=LZMA2 -md=256m -mfb=64 -ms=4g -mmt=on openssl-${{ inputs.openssl-version }}_${{ inputs.mingw }}.7z ${{ inputs.install-prefix }}\Qt\${{ inputs.qt-version }}\3rdParty\openssl
           dir
 
       - name: upload openssl-${{ inputs.openssl-version }} binaries
-        uses:  actions/upload-artifact@v4.4.3
+        uses:  actions/upload-artifact@v7.0.2
         with:
           name: 'openssl'
           path: ./openssl-${{ inputs.openssl-version }}_${{ inputs.mingw }}.7z
@@ -180,11 +222,16 @@ jobs:
       contents: write
   
     runs-on: ubuntu-latest
-    needs: [build]
+    needs: [precheck, build]
+    if: needs.precheck.outputs.skip != 'true'
+    # 同一 release tag 下多个组合（不同 mingw）串行上传，避免并发创建 release 冲突
+    concurrency:
+      group: release-openssl-${{ inputs.openssl-version }}
+      cancel-in-progress: false
 
     steps:
     - name: Download openssl
-      uses: actions/download-artifact@v4
+      uses: actions/download-artifact@v8.0.2
       with:          
         name: 'openssl'          
         # merge-multiple: true
@@ -201,11 +248,8 @@ jobs:
 
     - name: Upload to Release
       id: upload_to_release
-      uses: softprops/action-gh-release@v2
+      uses: softprops/action-gh-release@v3.1.1
       with:
         files: "*.7z"
         tag_name: openssl-${{ inputs.openssl-version }}
         
-
-
-

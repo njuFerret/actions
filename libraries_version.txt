@@ -1,14 +1,21 @@
 # '#' 开头的行为注释，注意不要在版本号后加注释，会导致解析错误
+# llvm / openssl / mingw 支持逗号分隔多个值（矩阵按 版本 x mingw 展开），单值写法兼容
+# 例: llvm=22.1.8,21.1.8
+#     openssl=3.6.3,4.0.1
+#     mingw=MinGW-A,MinGW-B
 
-llvm=22.1.8
+llvm=22.1.8, 23.1.8
+
+# 编译 llvm 时使用的 openssl 版本（对应 openssl-<版本> release 中的 openssl-<版本>_<mingw>.7z）
+llvm_openssl=3.6.3
 
 # mingw=MinGW-x86_64-15.2.0-release-posix-seh-ucrt-rt_v13-rev1
-mingw=MinGW-x86_64-13.1.0-release-posix-seh-ucrt-rt_v11-rev1_fix2
+mingw=MinGW-x86_64-13.1.0-release-posix-seh-ucrt-rt_v11-rev1_fix2, MinGW-x86_64-15.2.0-release-posix-seh-ucrt-rt_v13-rev1
 
 # 20260727 openssl 最新版本为4.0.1，这里使用3.x版最新的3.6.3
 # openssl=3.6.0
-openssl=3.6.3
-qt=6.8.4
+openssl=3.6.3, 4.1.1
+qt=6.8.6
 # cmake 已经自带，不用安装
 # cmake=3.30.5
 install_prefix=D:\Dev

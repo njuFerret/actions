@@ -6,42 +6,64 @@ permissions:
 on:
   push:
     branches: [ "dev" ]
+  workflow_dispatch:
+    inputs:
+      llvm-versions:
+        description: 'llvm 版本（逗号分隔，留空则使用 libraries_version.txt）'
+        required: false
+        default: ''
+        type: string
+      openssl-versions:
+        description: 'openssl 版本（逗号分隔，留空则使用 libraries_version.txt）'
+        required: false
+        default: ''
+        type: string
+      mingw:
+        description: 'mingw 版本（逗号分隔，留空则使用 libraries_version.txt）'
+        required: false
+        default: ''
+        type: string
+      force:
+        description: '忽略已存在的 release 资产，强制重新编译'
+        required: false
+        default: false
+        type: boolean
 
 jobs:
   versions_config:
     name: Config libraries and build
     runs-on: ubuntu-latest
     outputs:
-      # release-version: ${{ steps.validate-tag.outputs.release-version }}
-      llvm-version: ${{ steps.get-versions.outputs.llvm-version }}
-      mingw-version: ${{ steps.get-versions.outputs.mingw-version }}
-      openssl-version: ${{ steps.get-versions.outputs.openssl-version }}
+      llvm-versions: ${{ steps.get-versions.outputs.llvm-versions }}
+      openssl-versions: ${{ steps.get-versions.outputs.openssl-versions }}
+      mingw-list: ${{ steps.get-versions.outputs.mingw-list }}
+      llvm-openssl: ${{ steps.get-versions.outputs.llvm-openssl }}
       qt-version: ${{ steps.get-versions.outputs.qt-version }}
       install-prefix: ${{ steps.get-versions.outputs.install-prefix }}
-      # cmake-version: ${{ steps.get-versions.outputs.cmake-version }}
       build-date: ${{ steps.date.outputs.build-date }}
     steps:
       - name: generate library version files
-        uses: actions/checkout@b4ffde65f46336ab88eb53be808477a3936bae11 # v4.1.1
+        uses: actions/checkout@v7.0.1
       - name: generate version files
+        env:
+          LLVM_VERSIONS: ${{ inputs.llvm-versions }}
+          OPENSSL_VERSIONS: ${{ inputs.openssl-versions }}
+          MINGW: ${{ inputs.mingw }}
         run: |
           python3 ./utils/libraries_version.py
           ls -l versions
-          
+
       - name: get versions
         id: get-versions
         run: |
-          echo "llvm-version=$(cat versions/llvm)" >> $GITHUB_OUTPUT
-          echo "mingw-version=$(cat versions/mingw)" >> $GITHUB_OUTPUT
-          echo "openssl-version=$(cat versions/openssl)" >> $GITHUB_OUTPUT
-          echo "qt-version=$(cat versions/qt)" >> $GITHUB_OUTPUT
-          echo "install-prefix=$(cat versions/install_prefix)" >> $GITHUB_OUTPUT
-          # echo "cmake-version=$(cat versions/cmake)" >> $GITHUB_OUTPUT
+          for key in llvm-versions openssl-versions mingw-list llvm-openssl qt-version install-prefix; do
+            echo "${key}=$(cat versions/${key})" >> $GITHUB_OUTPUT
+          done
 
-      - name: get build date      
-        id: date        
-        run: |  
-           echo "build-date=$(date +'%Y%m%d')" >> $GITHUB_OUTPUT
+      - name: get build date
+        id: date
+        run: |
+          echo "build-date=$(date +'%Y%m%d')" >> $GITHUB_OUTPUT
 
   check-versions:
     name: Check versions
@@ -50,51 +72,55 @@ jobs:
     steps:
       - name: show library versions
         run: |
-          echo "llvm-version=${{ needs.versions_config.outputs.llvm-version }}"
-          echo "mingw-version=${{ needs.versions_config.outputs.mingw-version }}"
-          echo "openssl-version=${{ needs.versions_config.outputs.openssl-version }}"
+          echo "llvm-versions=${{ needs.versions_config.outputs.llvm-versions }}"
+          echo "openssl-versions=${{ needs.versions_config.outputs.openssl-versions }}"
+          echo "mingw-list=${{ needs.versions_config.outputs.mingw-list }}"
+          echo "llvm-openssl=${{ needs.versions_config.outputs.llvm-openssl }}"
           echo "qt-version=${{ needs.versions_config.outputs.qt-version }}"
-          # echo "cmake=${{ needs.versions_config.outputs.cmake-version }}"
+          echo "install-prefix=${{ needs.versions_config.outputs.install-prefix }}"
           echo "build-date=${{ needs.versions_config.outputs.build-date }}"
+          echo "force=${{ inputs.force }}"
 
   build-openssl:
-    name: build openssl
+    name: build openssl ${{ matrix.openssl_version }} / ${{ matrix.mingw }}
     needs:
       - versions_config
       - check-versions
     strategy:
       fail-fast: false
       matrix:
-        runs-on:
-          - windows-2022
+        openssl_version: ${{ fromJSON(needs.versions_config.outputs.openssl-versions) }}
+        mingw: ${{ fromJSON(needs.versions_config.outputs.mingw-list) }}
 
     uses: ./.github/workflows/build_openssl.yml
     with:
-      openssl-version: ${{ needs.versions_config.outputs.openssl-version }}
-      mingw: ${{ needs.versions_config.outputs.mingw-version }}
+      openssl-version: ${{ matrix.openssl_version }}
+      mingw: ${{ matrix.mingw }}
       install-prefix: ${{ needs.versions_config.outputs.install-prefix }}
       build-date: ${{ needs.versions_config.outputs.build-date }}
       qt-version: ${{ needs.versions_config.outputs.qt-version }}
+      force: ${{ inputs.force == true }}
       upload: true
-      runs-on: ${{ matrix.runs-on }}
+      runs-on: windows-2022
 
   build-libclang:
-    name: build libclang
+    name: build libclang ${{ matrix.llvm_version }} / ${{ matrix.mingw }}
     needs:
       - versions_config
       - check-versions
     strategy:
       fail-fast: false
       matrix:
-        runs-on:
-          - windows-2022     
+        llvm_version: ${{ fromJSON(needs.versions_config.outputs.llvm-versions) }}
+        mingw: ${{ fromJSON(needs.versions_config.outputs.mingw-list) }}
+
     uses: ./.github/workflows/build_libclang.yml
     with:
-      llvm-version: ${{ needs.versions_config.outputs.llvm-version }}
-      mingw: ${{ needs.versions_config.outputs.mingw-version }}
+      llvm-version: ${{ matrix.llvm_version }}
+      llvm-openssl: ${{ needs.versions_config.outputs.llvm-openssl }}
+      mingw: ${{ matrix.mingw }}
       install-prefix: ${{ needs.versions_config.outputs.install-prefix }}
       build-date: ${{ needs.versions_config.outputs.build-date }}
+      force: ${{ inputs.force == true }}
       upload: true
-      runs-on: ${{ matrix.runs-on }}    
-
-  
+      runs-on: windows-2022
