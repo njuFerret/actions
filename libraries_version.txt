@@ -6,9 +6,6 @@
 
 llvm=22.1.8, 23.1.8
 
-# 编译 llvm 时使用的 openssl 版本（对应 openssl-<版本> release 中的 openssl-<版本>_<mingw>.7z）
-llvm_openssl=3.6.3
-
 # mingw=MinGW-x86_64-15.2.0-release-posix-seh-ucrt-rt_v13-rev1
 mingw=MinGW-x86_64-13.1.0-release-posix-seh-ucrt-rt_v11-rev1_fix2, MinGW-x86_64-15.2.0-release-posix-seh-ucrt-rt_v13-rev1
 

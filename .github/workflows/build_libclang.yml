@@ -7,10 +7,6 @@ on:
         description: 'libclang Build Version'
         required: true
         type: string
-      llvm-openssl:
-        description: 'openssl Version used when building llvm'
-        required: true
-        type: string
       mingw:
         description: 'mingw Version'
         required: true
@@ -46,10 +42,6 @@ on:
     inputs:
       llvm-version:
         description: 'libclang Build Version'
-        required: true
-        type: string
-      llvm-openssl:
-        description: 'openssl Version used when building llvm'
         required: true
         type: string
       mingw:
@@ -100,7 +92,6 @@ jobs:
         shell: bash
         run: |
           echo "llvm-version=${{ inputs.llvm-version }}"
-          echo "llvm-openssl=${{ inputs.llvm-openssl }}"
           echo "mingw-version=${{ inputs.mingw }}"
           echo "install-prefix=${{ inputs.install-prefix }}"
           echo "build-date=${{ inputs.build-date }}"
@@ -120,7 +111,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           TAG: libclang-${{ inputs.llvm-version }}
-          ASSET: libclang-${{ inputs.llvm-version }}_openssl-${{ inputs.llvm-openssl }}_${{ inputs.mingw }}_static.7z
+          ASSET: libclang-${{ inputs.llvm-version }}_${{ inputs.mingw }}_static.7z
           FORCE: ${{ inputs.force }}
         run: |
           if [ "$FORCE" = "true" ]; then
@@ -190,26 +181,6 @@ jobs:
           )
           
 
-      # 20261229 按 llvm_openssl 指定的版本下载并解压 openssl 预编译包，供 llvm 编译使用
-      - name: download openssl for llvm
-        shell: cmd
-        run: |
-          set OPENSSL_PKG=openssl-${{ inputs.llvm-openssl }}_${{ inputs.mingw }}.7z
-          curl -L -o %OPENSSL_PKG% https://github.com/${{ github.repository }}/releases/download/openssl-${{ inputs.llvm-openssl }}/%OPENSSL_PKG%
-          if errorlevel 1 exit /b 1
-          mkdir openssl-deps
-          7z x -y -oopenssl-deps %OPENSSL_PKG%
-          if errorlevel 1 exit /b 1
-          set OPENSSL_ROOT_DIR=
-          for /f "delims=" %%d in ('dir /b /s /ad "openssl-deps" 2^>nul') do if exist "%%d\include\openssl\opensslv.h" set "OPENSSL_ROOT_DIR=%%d"
-          if not defined OPENSSL_ROOT_DIR (
-            echo openssl include not found in %OPENSSL_PKG%
-            exit /b 1
-          )
-          echo OPENSSL_ROOT_DIR=%OPENSSL_ROOT_DIR%>> %GITHUB_ENV%
-          echo OPENSSL_INCLUDE_DIR=%OPENSSL_ROOT_DIR%\include>> %GITHUB_ENV%
-          echo openssl extracted to %OPENSSL_ROOT_DIR%
-
       - name: Checkout llvm
         uses: actions/checkout@v7.0.1
         with:
@@ -220,10 +191,10 @@ jobs:
       - name: config environment and build
         shell: cmd
         run: |
-          set PATH=%CD%\MinGW\bin;%CD%\ninja;%OPENSSL_ROOT_DIR%\bin;%PATH%
+          set PATH=%CD%\MinGW\bin;%CD%\ninja;%PATH%
           set START=%CD%
           set CLANG_INSTALL_PREFIX=${{ inputs.install-prefix }}\libclang
-          set build_name=libclang-${{ inputs.llvm-version }}_openssl-${{ inputs.llvm-openssl }}_${{ inputs.mingw }}_${{ matrix.buildmode}}
+          set build_name=libclang-${{ inputs.llvm-version }}_${{ inputs.mingw }}_${{ matrix.buildmode}}
           set build_doc=%CLANG_INSTALL_PREFIX%\%build_name%.txt
 
           @REM check toolsets
@@ -257,8 +228,6 @@ jobs:
               -DLLVM_ENABLE_PROJECTS=clang;clang-tools-extra ^
               -DCMAKE_BUILD_TYPE=Release ^
               -DLLVM_ENABLE_RTTI:BOOL=ON ^
-              -DOPENSSL_ROOT_DIR=%OPENSSL_ROOT_DIR% ^
-              -DOPENSSL_INCLUDE_DIR=%OPENSSL_ROOT_DIR%\include ^
               -DCMAKE_INSTALL_PREFIX=%CLANG_INSTALL_PREFIX% ^
               -S./llvm -B./build
           )
@@ -292,7 +261,6 @@ jobs:
           
           echo. >  %build_doc%
           echo   ********************** libclang ver. ${{ inputs.llvm-version }} **************************** >>  %build_doc%
-          echo   openssl for llvm build: ${{ inputs.llvm-openssl }} >>  %build_doc%
           echo. >>  %build_doc%
           echo   ********************** mingw version info **************************** >>  %build_doc%
           g++ -v >> %build_doc% 2>&1
@@ -307,8 +275,8 @@ jobs:
       - name: upload libclang-${{ inputs.llvm-version }} binaries
         uses:  actions/upload-artifact@v7.0.2
         with:
-          name: 'libclang-build-${{ matrix.buildmode}}'
-          path: ./libclang-${{ inputs.llvm-version }}_openssl-${{ inputs.llvm-openssl }}_${{ inputs.mingw }}_${{ matrix.buildmode}}.7z
+          name: 'libclang-build-${{ inputs.llvm-version }}_${{ inputs.mingw }}_${{ matrix.buildmode}}'
+          path: ./libclang-${{ inputs.llvm-version }}_${{ inputs.mingw }}_${{ matrix.buildmode}}.7z
 
 
   release:
@@ -330,7 +298,7 @@ jobs:
         # name: 'build-*'          
         merge-multiple: true
         # path: ./
-        pattern: 'libclang-build-*'
+        pattern: 'libclang-build-${{ inputs.llvm-version }}_${{ inputs.mingw }}_*'
 
     # - name: Unzip libclang
     #   shell: bash

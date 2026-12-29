@@ -215,7 +215,7 @@ jobs:
       - name: upload openssl-${{ inputs.openssl-version }} binaries
         uses:  actions/upload-artifact@v7.0.2
         with:
-          name: 'openssl'
+          name: 'openssl-${{ inputs.openssl-version }}_${{ inputs.mingw }}'
           path: ./openssl-${{ inputs.openssl-version }}_${{ inputs.mingw }}.7z
 
 
@@ -235,7 +235,7 @@ jobs:
     - name: Download openssl
       uses: actions/download-artifact@v8.0.2
       with:          
-        name: 'openssl'          
+        name: 'openssl-${{ inputs.openssl-version }}_${{ inputs.mingw }}'
         # merge-multiple: true
         path: ./
 

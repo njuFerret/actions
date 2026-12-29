@@ -57,9 +57,6 @@ for key in ("llvm", "openssl", "mingw"):
     if not config.get(key):
         sys.exit(f"error: '{key}' 未配置或为空")
 
-if not config.get("llvm_openssl"):
-    sys.exit("error: 'llvm_openssl' 未配置或为空（编译 llvm 时使用的 openssl 版本）")
-
 
 def dump_json(key):
     return json.dumps(config[key], ensure_ascii=False, separators=(",", ":"))
@@ -69,7 +66,6 @@ outputs = {
     "llvm-versions": dump_json("llvm"),
     "openssl-versions": dump_json("openssl"),
     "mingw-list": dump_json("mingw"),
-    "llvm-openssl": config.get("llvm_openssl", ""),
     "qt-version": config.get("qt", ""),
     "install-prefix": config.get("install_prefix", ""),
 }

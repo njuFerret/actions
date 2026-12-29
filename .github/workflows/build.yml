@@ -37,7 +37,6 @@ jobs:
       llvm-versions: ${{ steps.get-versions.outputs.llvm-versions }}
       openssl-versions: ${{ steps.get-versions.outputs.openssl-versions }}
       mingw-list: ${{ steps.get-versions.outputs.mingw-list }}
-      llvm-openssl: ${{ steps.get-versions.outputs.llvm-openssl }}
       qt-version: ${{ steps.get-versions.outputs.qt-version }}
       install-prefix: ${{ steps.get-versions.outputs.install-prefix }}
       build-date: ${{ steps.date.outputs.build-date }}
@@ -56,7 +55,7 @@ jobs:
       - name: get versions
         id: get-versions
         run: |
-          for key in llvm-versions openssl-versions mingw-list llvm-openssl qt-version install-prefix; do
+          for key in llvm-versions openssl-versions mingw-list qt-version install-prefix; do
             echo "${key}=$(cat versions/${key})" >> $GITHUB_OUTPUT
           done
 
@@ -75,7 +74,6 @@ jobs:
           echo "llvm-versions=${{ needs.versions_config.outputs.llvm-versions }}"
           echo "openssl-versions=${{ needs.versions_config.outputs.openssl-versions }}"
           echo "mingw-list=${{ needs.versions_config.outputs.mingw-list }}"
-          echo "llvm-openssl=${{ needs.versions_config.outputs.llvm-openssl }}"
           echo "qt-version=${{ needs.versions_config.outputs.qt-version }}"
           echo "install-prefix=${{ needs.versions_config.outputs.install-prefix }}"
           echo "build-date=${{ needs.versions_config.outputs.build-date }}"
@@ -117,7 +115,6 @@ jobs:
     uses: ./.github/workflows/build_libclang.yml
     with:
       llvm-version: ${{ matrix.llvm_version }}
-      llvm-openssl: ${{ needs.versions_config.outputs.llvm-openssl }}
       mingw: ${{ matrix.mingw }}
       install-prefix: ${{ needs.versions_config.outputs.install-prefix }}
       build-date: ${{ needs.versions_config.outputs.build-date }}
