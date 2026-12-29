@@ -1,3 +1,4 @@
+import os
 import pathlib
 import sys
 
@@ -32,8 +33,41 @@ def winpath_2_msyspath(path):
     return path
 
 
-def modify_msys_cmd_file(pathes, qt_install_prefix, msys_cmd_file=r'D:\a\_temp\setup-msys2\msys2.CMD'):
+def find_msys_cmd_file():
+    """定位 setup-msys2 生成的启动脚本。
+
+    - 旧版（<= v2.32.x）：固定路径 <temp>\\setup-msys2\\msys2.CMD
+    - 新版（>= v2.33.x）：mkdtemp 生成 <temp>\\setup-msys2-xxxxxx\\msys2.cmd
+    """
+    temp_roots = []
+    for p in (os.environ.get('RUNNER_TEMP'), r'D:\a\_temp'):
+        if p and pathlib.Path(p) not in temp_roots:
+            temp_roots.append(pathlib.Path(p))
+
+    candidates = []
+    for root_dir in temp_roots:
+        candidates.append(root_dir / 'setup-msys2' / 'msys2.CMD')
+        if root_dir.exists():
+            candidates.extend(
+                sorted(
+                    root_dir.glob('setup-msys2*/msys2.cmd'),
+                    key=lambda p: p.stat().st_mtime,
+                    reverse=True,
+                )
+            )
+    for candidate in candidates:
+        if candidate.exists():
+            return candidate
+    return None
+
+
+def modify_msys_cmd_file(pathes, qt_install_prefix, msys_cmd_file=None):
     # print(pathes)
+    if msys_cmd_file is None:
+        msys_cmd_file = find_msys_cmd_file()
+    if msys_cmd_file is None:
+        print(' >  msys2 start script not found')
+        return
     msys_cmd_file = pathlib.Path(msys_cmd_file)
 
     if not msys_cmd_file.exists():
@@ -50,7 +84,7 @@ def modify_msys_cmd_file(pathes, qt_install_prefix, msys_cmd_file=r'D:\a\_temp\s
 
     with msys_cmd_file.open('w', encoding='utf-8') as f:
         f.write(content)
-    print('-----------------------------msys2 start script start--------------------------')
+    print(f'-----------------------------msys2 start script ({msys_cmd_file}) start--------------------------')
     for line in content.splitlines():
         print(f'  > {line}')
     print('----------------------------- msys2 start script end --------------------------')
