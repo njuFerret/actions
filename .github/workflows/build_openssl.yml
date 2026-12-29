@@ -147,6 +147,8 @@ jobs:
         with:
           msystem: UCRT64
           update: false
+          # MSYS2 20261216 基础包已不再包含 perl，而 openssl 的 ./config 依赖 perl
+          install: perl
 
       - name: Config MYSY2 Enviroment
         shell: cmd
